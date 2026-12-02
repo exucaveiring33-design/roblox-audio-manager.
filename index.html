@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Roblox Audio Manager</title>
+<style>
+:root{color-scheme:dark;--bg:#050505;--panel:#101010;--panel2:#171717;--line:#292929;--muted:#999;--white:#f5f5f5;--green:#37d67a;--red:#ff6262;--yellow:#e9c46a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--white);font:15px system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:920px;margin:auto;padding:22px 16px 50px}.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:22px}
+h1{font-size:23px;letter-spacing:.3px;margin:0}.sub{color:var(--muted);font-size:13px;margin-top:4px}
+.pill{border:1px solid var(--line);padding:7px 10px;border-radius:99px;color:#bbb;font-size:12px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:17px;margin:14px 0}
+h2{font-size:16px;margin:0 0 14px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+label{display:block;color:#bbb;font-size:12px;margin-bottom:6px}
+input,textarea{width:100%;background:#080808;border:1px solid #333;color:white;border-radius:10px;padding:12px;font:inherit;outline:none}
+input:focus,textarea:focus{border-color:#777}input[type=file]{padding:10px}
+small,.hint{color:var(--muted);font-size:12px;line-height:1.5}
+button{border:0;border-radius:10px;padding:12px 16px;background:#f1f1f1;color:#080808;font-weight:700;font-size:14px;cursor:pointer}
+button:disabled{opacity:.45;cursor:not-allowed}.secondary{background:#222;color:#eee;border:1px solid #383838}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.stat{background:var(--panel2);border:1px solid var(--line);padding:13px;border-radius:12px}
+.num{font-size:24px;font-weight:750}.stat small{display:block}
+.queue{display:flex;flex-direction:column;gap:8px}.item{display:flex;align-items:center;gap:10px;background:#0a0a0a;border:1px solid var(--line);border-radius:10px;padding:11px}
+.fileicon{width:34px;height:34px;border-radius:9px;background:#202020;display:grid;place-items:center;font-size:11px;font-weight:800}
+.info{min-width:0;flex:1}.filename{overflow-wrap:anywhere;font-size:13px}.status{font-size:11px;color:var(--muted);margin-top:3px}
+.status.ok{color:var(--green)}.status.bad{color:var(--red)}.status.wait{color:var(--yellow)}
+.notice{border-left:3px solid #777;padding:10px 12px;background:#151515;border-radius:6px;color:#bbb;font-size:12px;line-height:1.5}
+#log{white-space:pre-wrap;color:#aaa;font-size:12px;max-height:150px;overflow:auto}
+@media(max-width:600px){.grid{grid-template-columns:1fr}.top{align-items:flex-start}.stats{gap:7px}.stat{padding:10px}.num{font-size:20px}}
+</style>
+</head>
+<body>
+<main>
+  <header class="top">
+    <div><h1>ROBLOX AUDIO MANAGER</h1><div class="sub">Envio de áudio para moderação · Open Cloud</div></div>
+    <span class="pill">PAINEL PRETO</span>
+  </header>
+
+  <section class="panel">
+    <h2>1. Autorização da sua conta</h2>
+    <div class="grid">
+      <div><label for="apiKey">Roblox API Key</label><input id="apiKey" type="password" autocomplete="off" placeholder="Cole sua API Key aqui"></div>
+      <div><label for="userId">Seu Roblox User ID</label><input id="userId" inputmode="numeric" placeholder="Ex.: 123456789"></div>
+    </div>
+    <p class="hint">A chave fica somente na memória desta página durante a sessão. Não a envie para ninguém. Crie uma chave no Creator Hub com permissão de Assets: Read & Write e mantenha-a privada.</p>
+  </section>
+
+  <section class="panel">
+    <h2>2. Escolher os arquivos MP3</h2>
+    <label for="files">Selecione vários MP3 de uma vez</label>
+    <input id="files" type="file" accept=".mp3,audio/mpeg" multiple>
+    <div class="hint" style="margin-top:8px">Até 20 MB por arquivo e até 7 minutos. Envie apenas áudio sobre o qual você tenha os direitos necessários.</div>
+    <div class="actions"><button class="secondary" id="clear">Limpar lista</button><button id="start">Enviar para moderação</button></div>
+  </section>
+
+  <section class="panel">
+    <h2>3. Progresso dos envios</h2>
+    <div class="stats">
+      <div class="stat"><div class="num" id="total">0</div><small>Na fila</small></div>
+      <div class="stat"><div class="num" id="done">0</div><small>Concluídos</small></div>
+      <div class="stat"><div class="num" id="failed">0</div><small>Com erro</small></div>
+    </div>
+    <div id="queue" class="queue" style="margin-top:14px"><div class="hint">Nenhum arquivo selecionado.</div></div>
+  </section>
+
+  <section class="panel">
+    <h2>Informações</h2>
+    <div class="notice">Este painel envia em sequência usando uma única conta autorizada. A API cria uma operação de upload; isso não significa aprovação automática. A moderação do Roblox decide o resultado. A cota mensal depende do status de verificação da conta.</div>
+    <p id="log">Aguardando arquivos.</p>
+  </section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let files=[], running=false, done=0, failed=0;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function log(s){$("log").textContent=s}
+function render(){
+  $("total").textContent=files.length;
+  $("done").textContent=done;
+  $("failed").textContent=failed;
+  $("queue").innerHTML=files.length?files.map((f,i)=>`<div class="item"><div class="fileicon">MP3</div><div class="info"><div class="filename">${esc(f.name)}</div><div id="st${i}" class="status">${(f.size/1048576).toFixed(2)} MB · Aguardando</div><div id="id${i}" class="status"></div></div></div>`).join(""):'<div class="hint">Nenhum arquivo selecionado.</div>';
+}
+$("files").addEventListener("change",e=>{files=[...e.target.files];done=0;failed=0;render();log(`${files.length} arquivo(s) na fila.`)});
+$("clear").onclick=()=>{if(running)return;files=[];done=0;failed=0;$("files").value="";render();log("Lista limpa.")};
+function status(i,text,cls=""){const el=$("st"+i);if(el){el.textContent=text;el.className="status "+cls}}
+function opIdFromPath(path){return String(path||"").split("/").pop()}
+async function pollOperation(id,key,i){
+  for(let attempt=0;attempt<40;attempt++){
+    await new Promise(r=>setTimeout(r,3000));
+    const r=await fetch("/api/operation/"+encodeURIComponent(id),{headers:{"x-roblox-api-key":key}});
+    const data=await r.json();
+    if(!r.ok)throw new Error(data.error||"Não foi possível consultar a operação.");
+    if(data.done){
+      if(data.error)throw new Error(data.error.message||"O Roblox informou erro.");
+      const assetPath=data.response?.path||data.response?.asset?.path||"";
+      const assetId=assetPath.split("/").pop();
+      if($("id"+i))$("id"+i).textContent=assetId?("Asset ID: "+assetId):"Upload recebido; confira o Creator Dashboard.";
+      return;
+    }
+  }
+  throw new Error("Tempo de espera excedido. Confira o status no Creator Dashboard.");
+}
+$("start").onclick=async()=>{
+  if(running)return;
+  const key=$("apiKey").value.trim(), userId=$("userId").value.trim();
+  if(!key||!userId){alert("Preencha a API Key e o User ID.");return}
+  if(!files.length){alert("Selecione pelo menos um MP3.");return}
+  if(!/^\d+$/.test(userId)){alert("User ID inválido.");return}
+  running=true;$("start").disabled=true;$("clear").disabled=true;
+  done=0;failed=0;render();
+  for(let i=0;i<files.length;i++){
+    const f=files[i];
+    if(!f.name.toLowerCase().endsWith(".mp3")||f.size>20*1024*1024){
+      failed++;status(i,"Falhou: precisa ser MP3 de até 20 MB","bad");$("failed").textContent=failed;continue;
+    }
+    status(i,"Enviando ao Roblox…","wait");log(`Enviando ${i+1}/${files.length}: ${f.name}`);
+    try{
+      const fd=new FormData();fd.append("audio",f);fd.append("userId",userId);
+      fd.append("displayName",f.name.replace(/\.mp3$/i,"").slice(0,50));
+      fd.append("description","Audio uploaded through Roblox Audio Manager");
+      const r=await fetch("/api/upload",{method:"POST",headers:{"x-roblox-api-key":key},body:fd});
+      const data=await r.json();
+      if(!r.ok)throw new Error(data.error||"Upload recusado.");
+      const id=opIdFromPath(data.path);
+      if(!id)throw new Error("O Roblox não retornou um ID de operação.");
+      status(i,"Enviado; aguardando processamento…","wait");
+      await pollOperation(id,key,i);
+      done++;status(i,"Operação concluída. Verifique a moderação no Creator Dashboard.","ok");
+    }catch(err){failed++;status(i,"Erro: "+err.message,"bad");if($("id"+i))$("id"+i).textContent="";}
+    $("done").textContent=done;$("failed").textContent=failed;
+  }
+  running=false;$("start").disabled=false;$("clear").disabled=false;
+  log(`Fila finalizada. Operações concluídas: ${done}. Erros: ${failed}.`);
+};
+render();
+</script>
+</body>
+</html>
